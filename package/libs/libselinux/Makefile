@@ -6,12 +6,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=libselinux
-PKG_VERSION:=3.5
+PKG_VERSION:=3.12.1
 PKG_RELEASE:=1
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
-PKG_SOURCE_URL:=https://github.com/SELinuxProject/selinux/releases/download/$(PKG_VERSION)
-PKG_HASH:=9a3a3705ac13a2ccca2de6d652b6356fead10f36fb33115c185c5ccdf29eec19
+PKG_SOURCE_URL:=https://github.com/SELinuxProject/selinux/releases/download/v$(PKG_VERSION)
+PKG_HASH:=a486a071e7bac9034a0c406d7b50940b2f7f51ebea95a875fbed8a18ac1c1adc
 
 PKG_LICENSE:=libselinux-1.0
 PKG_LICENSE_FILES:=LICENSE
@@ -21,6 +21,8 @@ PKG_CPE_ID:=cpe:/a:selinuxproject:libselinux
 PKG_BUILD_FLAGS:=no-lto
 
 HOST_BUILD_DEPENDS:=libsepol/host musl-fts/host pcre2/host
+
+PKG_BUILD_PARALLEL:=1
 
 include $(INCLUDE_DIR)/package.mk
 include $(INCLUDE_DIR)/host-build.mk
@@ -36,11 +38,14 @@ LIBSELINUX_UTILS := \
 	getenforce \
 	getfilecon \
 	getpidcon \
+	getpidprevcon \
+	getpolicyload \
 	getsebool \
 	getseuser \
 	matchpathcon \
 	policyvers \
 	sefcontext_compile \
+	selabel_compare \
 	selabel_digest \
 	selabel_get_digests_all_partial_matches \
 	selabel_lookup \
@@ -66,14 +71,14 @@ $(eval $(foreach a,$(LIBSELINUX_ALTS),ALTS_$(a):=300:/usr/sbin/$(a):/usr/sbin/li
 
 define Package/libselinux/Default
   TITLE:=Runtime SELinux library
-  URL:=http://selinuxproject.org/page/Main_Page
+  URL:=https://selinuxproject.github.io/
 endef
 
 define Package/libselinux
   $(call Package/libselinux/Default)
   SECTION:=libs
   CATEGORY:=Libraries
-  DEPENDS:=+libsepol +libpcre2 +USE_MUSL:musl-fts
+  DEPENDS:=+libsepol +libpcre2 +USE_MUSL:musl-fts $(ATOMIC64_DEPENDS)
 endef
 
 define Package/libselinux/description
@@ -117,6 +122,10 @@ HOST_MAKE_FLAGS += \
 ifeq ($(CONFIG_USE_MUSL),y)
 MAKE_FLAGS += FTS_LDLIBS=-lfts
 TARGET_CFLAGS += -D_LARGEFILE64_SOURCE
+endif
+
+ifneq ($(CONFIG_HAS_ATOMIC64),y)
+TARGET_LDFLAGS += -latomic
 endif
 
 MAKE_FLAGS += \

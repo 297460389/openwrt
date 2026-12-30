@@ -8,12 +8,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=linux-firmware
-PKG_VERSION:=20240909
-PKG_RELEASE:=1
+PKG_VERSION:=20261124
+PKG_RELEASE:=7
 
 PKG_SOURCE_URL:=@KERNEL/linux/kernel/firmware
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.xz
-PKG_HASH:=943fbd19883cf8eadf89e0b22422549db056557b1ecd30a56400615971369671
+PKG_HASH:=2cabe10253005f55bf4bbc0ebb25c0964d66f7c4121ffa47853ff1e70ea1aa54
 
 PKG_MAINTAINER:=Felix Fietkau <nbd@nbd.name>
 
@@ -27,11 +27,11 @@ STRIP:=:
 define Package/firmware-default
   SECTION:=firmware
   CATEGORY:=Firmware
-  URL:=http://git.kernel.org/cgit/linux/kernel/git/firmware/linux-firmware.git
+  URL:=https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git
   TITLE:=$(1)
   DEPENDS:=$(2)
-  LICENSE_FILES:=$(3)
-  LICENSE:=$(4)
+  LICENSE_CMD:=$(SCRIPT_DIR)/whence-licenses.sh $(if $(CONFIG_BUILDBOT),,--strict) $(PKG_BUILD_DIR)
+  $(if $(3),PKGFLAGS:=$(3))
 endef
 
 define Build/Compile

@@ -8,12 +8,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=gdb
-PKG_VERSION:=14.1
+PKG_VERSION:=18.1
 PKG_RELEASE:=1
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.xz
 PKG_SOURCE_URL:=@GNU/gdb
-PKG_HASH:=d66df51276143451fcbff464cc8723d68f1e9df45a6a2d5635a54e71643edb80
+PKG_HASH:=cd9fc3fe2b47743840e42c1592d3d87f8302eb18639c0b8b4ba0898002e2348f
 
 PKG_BUILD_PARALLEL:=1
 PKG_INSTALL:=1
@@ -33,11 +33,11 @@ endef
 define Package/gdb
 $(call Package/gdb/Default)
   TITLE:=GNU Debugger
-  DEPENDS+=+libreadline +libncurses +zlib +libgmp +libmpfr
+  DEPENDS+=+libreadline +libncurses +zlib +libgmp +libmpfr +libatomic
 endef
 
 define Package/gdb/description
-GDB, the GNU Project debugger, allows you to see what is going on `inside'
+GDB, the GNU Project debugger, allows you to see what is going on 'inside'
 another program while it executes -- or what another program was doing at the
 moment it crashed.
 endef
@@ -66,20 +66,20 @@ CONFIGURE_ARGS+= \
 	--disable-source-highlight \
 	--without-isl \
 	--without-xxhash \
-	--with-libgmp-prefix=$(STAGING_DIR)/usr
-
-CONFIGURE_VARS+= \
-	ac_cv_search_tgetent="$(TARGET_LDFLAGS) -lncurses -lreadline"
+	--with-gmp=$(STAGING_DIR)/usr \
+	--with-mpfr=$(STAGING_DIR)/usr
 
 TARGET_LDFLAGS+= \
 	$(INTL_LDFLAGS) $(if $(INTL_FULL),-lintl) \
 	-static-libstdc++ \
 	-Wl,--gc-sections
 
+MAKE_VARS+= \
+	CPPFLAGS="$(TARGET_CPPFLAGS)"
+
 define Build/Install
 	$(MAKE) -C $(PKG_BUILD_DIR) \
 		DESTDIR="$(PKG_INSTALL_DIR)" \
-		CPPFLAGS="$(TARGET_CPPFLAGS)" \
 		install-gdb install-gdbserver
 endef
 

@@ -146,14 +146,11 @@
 	};
 };
 
-&ref {
-	clock-frequency = <40000000>;
-};
-
 &spi {
 	status = "okay";
 
 	compatible = "qca,ar7100-spi";
+	clock-names = "ahb";
 
 	cs-gpios = <0>, <&gpio_latch 0 GPIO_ACTIVE_LOW>;
 

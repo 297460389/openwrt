@@ -12,8 +12,6 @@
 #include <linux/gpio/consumer.h>
 #include <linux/gpio/driver.h>
 #include <linux/platform_device.h>
-#include <linux/of_platform.h>
-#include <linux/of_gpio.h>
 
 #define GPIO_LATCH_DRIVER_NAME  "gpio-latch-mikrotik"
 #define GPIO_LATCH_LINES 9
@@ -27,11 +25,6 @@ struct gpio_latch_chip {
 	bool le_active_low;
 	struct gpio_desc *gpios[GPIO_LATCH_LINES];
 };
-
-static inline struct gpio_latch_chip *to_gpio_latch_chip(struct gpio_chip *gc)
-{
-	return container_of(gc, struct gpio_latch_chip, gc);
-}
 
 static void gpio_latch_lock(struct gpio_latch_chip *glc, bool enable)
 {
@@ -50,7 +43,7 @@ static void gpio_latch_unlock(struct gpio_latch_chip *glc, bool disable)
 		mutex_unlock(&glc->latch_mutex);
 
 	if (disable)
-		glc->latch_enabled = true;
+		glc->latch_enabled = false;
 
 	mutex_unlock(&glc->mutex);
 }
@@ -58,7 +51,7 @@ static void gpio_latch_unlock(struct gpio_latch_chip *glc, bool disable)
 static int
 gpio_latch_get(struct gpio_chip *gc, unsigned offset)
 {
-	struct gpio_latch_chip *glc = to_gpio_latch_chip(gc);
+	struct gpio_latch_chip *glc = gpiochip_get_data(gc);
 	int ret;
 
 	gpio_latch_lock(glc, false);
@@ -68,10 +61,10 @@ gpio_latch_get(struct gpio_chip *gc, unsigned offset)
 	return ret;
 }
 
-static void
+static int
 gpio_latch_set(struct gpio_chip *gc, unsigned offset, int value)
 {
-	struct gpio_latch_chip *glc = to_gpio_latch_chip(gc);
+	struct gpio_latch_chip *glc = gpiochip_get_data(gc);
 	bool enable_latch = false;
 	bool disable_latch = false;
 
@@ -83,12 +76,13 @@ gpio_latch_set(struct gpio_chip *gc, unsigned offset, int value)
 	gpio_latch_lock(glc, enable_latch);
 	gpiod_set_raw_value_cansleep(glc->gpios[offset], value);
 	gpio_latch_unlock(glc, disable_latch);
+	return 0;
 }
 
 static int
 gpio_latch_direction_output(struct gpio_chip *gc, unsigned offset, int value)
 {
-	struct gpio_latch_chip *glc = to_gpio_latch_chip(gc);
+	struct gpio_latch_chip *glc = gpiochip_get_data(gc);
 	bool enable_latch = false;
 	bool disable_latch = false;
 	int ret;
@@ -173,7 +167,6 @@ static struct platform_driver gpio_latch_driver = {
 	.probe = gpio_latch_probe,
 	.driver = {
 		.name = GPIO_LATCH_DRIVER_NAME,
-		.owner = THIS_MODULE,
 		.of_match_table = gpio_latch_match,
 	},
 };

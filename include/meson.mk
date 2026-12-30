@@ -32,6 +32,18 @@ MESON_BUILD_DIR:=$(PKG_BUILD_DIR)/openwrt-build
 MESON_VARS:=
 MESON_ARGS:=
 
+# crates must match the unstable rustc options libstd-rust is built with
+MESON_RUST_VARS=$(if $(__inc_rust_values), \
+	$(if $(CONFIG_USE_RUST_TOOLCHAIN),RUSTC_BOOTSTRAP=1) \
+	$(if $(RUST_LIBCLANG_PATH),LIBCLANG_PATH=$(RUST_LIBCLANG_PATH)) \
+	$(if $(RUST_CLANG_PATH),CLANG_PATH=$(RUST_CLANG_PATH)))
+# libclang does not recognise the OpenWrt GCC under the Rust target triple
+MESON_BINDGEN_CLANG_ARGS=--sysroot=$(TOOLCHAIN_ROOT_DIR) \
+	--gcc-install-dir=$(patsubst %/,%,$(dir $(shell $(TARGET_CC_NOCACHE) -print-libgcc-file-name))) \
+	$(if $(RUST_CLANG_RESOURCE_DIR),-resource-dir=$(RUST_CLANG_RESOURCE_DIR))
+PKG_BUILD_DEPENDS += $(if $(__inc_rust_values),$(RUST_PKG_BUILD_DEPENDS))
+PKG_CONFIG_DEPENDS += $(if $(__inc_rust_values),$(RUST_PKG_CONFIG_DEPENDS))
+
 ifneq ($(findstring i386,$(CONFIG_ARCH)),)
 MESON_ARCH:="x86"
 else ifneq ($(findstring powerpc64,$(CONFIG_ARCH)),)
@@ -55,8 +67,14 @@ else
 MESON_CPU:="$(CPU_TYPE)$(if $(CPU_SUBTYPE),+$(CPU_SUBTYPE))"
 endif
 
+ifeq ($(MESON_USE_STAGING_PYTHON),)
+PYTHON_BIN:=$(STAGING_DIR_HOST)/bin/$(PYTHON)
+else
+PYTHON_BIN:=$(STAGING_DIR_HOSTPKG)/bin/$(PYTHON)
+endif
+
 define Meson
-	$(2) $(STAGING_DIR_HOST)/bin/$(PYTHON) $(STAGING_DIR_HOST)/bin/meson.py $(1)
+	$(2) $(PYTHON_BIN) $(STAGING_DIR_HOST)/bin/meson.py $(1)
 endef
 
 define Meson/CreateNativeFile
@@ -65,11 +83,14 @@ define Meson/CreateNativeFile
 		-e "s|@CXX@|$(foreach BIN,$(HOSTCXX),'$(BIN)',)|" \
 		-e "s|@PKGCONFIG@|$(PKG_CONFIG)|" \
 		-e "s|@CMAKE@|$(STAGING_DIR_HOST)/bin/cmake|" \
-		-e "s|@PYTHON@|$(STAGING_DIR_HOST)/bin/python3|" \
+		-e "s|@PYTHON@|$(PYTHON_BIN)|" \
 		-e "s|@CFLAGS@|$(foreach FLAG,$(HOST_CFLAGS) $(HOST_CPPFLAGS),'$(FLAG)',)|" \
 		-e "s|@CXXFLAGS@|$(foreach FLAG,$(HOST_CXXFLAGS) $(HOST_CPPFLAGS),'$(FLAG)',)|" \
 		-e "s|@LDFLAGS@|$(foreach FLAG,$(HOST_LDFLAGS),'$(FLAG)',)|" \
 		-e "s|@PREFIX@|$(HOST_BUILD_PREFIX)|" \
+		$(if $(__inc_rust_values), \
+			-e "s|@RUSTC@|'$(RUSTC)'|", \
+			-e "/@RUSTC@/d") \
 		< $(MESON_DIR)/openwrt-native.txt.in \
 		> $(1)
 endef
@@ -84,13 +105,18 @@ define Meson/CreateCrossFile
 		-e "s|@NM@|$(TARGET_NM)|" \
 		-e "s|@PKGCONFIG@|$(PKG_CONFIG)|" \
 		-e "s|@CMAKE@|$(STAGING_DIR_HOST)/bin/cmake|" \
-		-e "s|@PYTHON@|$(STAGING_DIR_HOST)/bin/python3|" \
+		-e "s|@PYTHON@|$(PYTHON_BIN)|" \
 		-e "s|@CFLAGS@|$(foreach FLAG,$(TARGET_CFLAGS) $(EXTRA_CFLAGS) $(TARGET_CPPFLAGS) $(EXTRA_CPPFLAGS),'$(FLAG)',)|" \
 		-e "s|@CXXFLAGS@|$(foreach FLAG,$(TARGET_CXXFLAGS) $(EXTRA_CXXFLAGS) $(TARGET_CPPFLAGS) $(EXTRA_CPPFLAGS),'$(FLAG)',)|" \
 		-e "s|@LDFLAGS@|$(foreach FLAG,$(TARGET_LDFLAGS) $(EXTRA_LDFLAGS),'$(FLAG)',)|" \
 		-e "s|@ARCH@|$(MESON_ARCH)|" \
 		-e "s|@CPU@|$(MESON_CPU)|" \
 		-e "s|@ENDIAN@|$(if $(CONFIG_BIG_ENDIAN),big,little)|" \
+		$(if $(__inc_rust_values), \
+			-e "s|@RUSTC@|'$(RUSTC)'$(comma) '--target'$(comma) '$(RUSTC_TARGET_ARCH)'$(comma)$(foreach FLAG,$(CARGO_RUSTFLAGS) $(if $(CONFIG_USE_RUST_TOOLCHAIN),$(RUST_UNSTABLE_FLAGS)),'$(FLAG)',)|" \
+			-e "s|@BINDGEN_CLANG_ARGS@|$(foreach FLAG,$(MESON_BINDGEN_CLANG_ARGS),'$(FLAG)',)|", \
+			-e "/@RUSTC@/d" \
+			-e "/@BINDGEN_CLANG_ARGS@/d") \
 		< $(MESON_DIR)/openwrt-cross.txt.in \
 		> $(1)
 endef
@@ -108,7 +134,7 @@ define Host/Configure/Meson
 endef
 
 define Host/Compile/Meson
-	+$(NINJA) -C $(MESON_HOST_BUILD_DIR) $(1)
+	+$(MESON_HOST_VARS) $(NINJA) -C $(MESON_HOST_BUILD_DIR) $(1)
 endef
 
 define Host/Install/Meson
@@ -124,22 +150,22 @@ define Build/Configure/Meson
 	$(call Meson/CreateCrossFile,$(PKG_BUILD_DIR)/openwrt-cross.txt)
 	$(call Meson, \
 		setup \
-		--buildtype plain \
+		--buildtype $(if $(CONFIG_DEBUG),debug,plain) \
 		--native-file $(PKG_BUILD_DIR)/openwrt-native.txt \
 		--cross-file $(PKG_BUILD_DIR)/openwrt-cross.txt \
 		-Ddefault_library=both \
 		$(MESON_ARGS) \
 		$(MESON_BUILD_DIR) \
 		$(MESON_BUILD_DIR)/.., \
-		$(MESON_VARS))
+		$(MESON_VARS) $(MESON_RUST_VARS))
 endef
 
 define Build/Compile/Meson
-	+$(NINJA) -C $(MESON_BUILD_DIR) $(1)
+	+$(MESON_VARS) $(MESON_RUST_VARS) $(NINJA) -C $(MESON_BUILD_DIR) $(1)
 endef
 
 define Build/Install/Meson
-	+DESTDIR="$(PKG_INSTALL_DIR)" $(NINJA) -C $(MESON_BUILD_DIR) install
+	+DESTDIR="$(PKG_INSTALL_DIR)" $(MESON_RUST_VARS) $(NINJA) -C $(MESON_BUILD_DIR) install
 endef
 
 Host/Configure=$(call Host/Configure/Meson)

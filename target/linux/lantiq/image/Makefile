@@ -25,6 +25,12 @@ define Build/dgn3500-sercom-footer
 	$(STAGING_DIR_HOST)/bin/dgn3500sum $@ $(1) $(2)
 endef
 
+define Build/draytek-factory
+	$(STAGING_DIR_HOST)/bin/draytek-drayboot \
+		-u $(UBOOT_PATH) -k $(IMAGE_KERNEL) -r $@ -o $@.new
+	mv $@.new $@
+endef
+
 define Build/mkbrncmdline
 	mkbrncmdline -i $@ -o $@.new BRN-BOOT
 	mv $@.new $@
@@ -81,7 +87,7 @@ endef
 
 DEVICE_VARS += SIGNATURE MAGIC CRC32_POLY LOADER_FLASH_OFFS
 
-DTS_DIR := $(DTS_DIR)/lantiq
+DTS_DIR := ../dts
 
 # Shared device definition: applies to every defined device
 define Device/Default
@@ -160,6 +166,12 @@ endif
 ifeq ($(SUBTARGET),xway)
 include danube.mk
 include ar9.mk
+endif
+
+ifeq ($(SUBTARGET),xrx200_legacy)
+DEFAULT_SOC := vr9
+include tp-link_legacy.mk
+include vr9_legacy.mk
 endif
 
 ifeq ($(SUBTARGET),xrx200)

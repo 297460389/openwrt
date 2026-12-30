@@ -4,9 +4,15 @@ import { readfile, writefile, realpath, glob, basename, unlink, open, rename } f
 import { is_equal } from "/usr/share/hostap/common.uc";
 let nl = require("nl80211");
 
-let board_file = "/etc/board.json";
-let prev_board_data = json(readfile(board_file));
-let board_data = json(readfile(board_file));
+let base_file = "/etc/board-base.json";
+let board_file = "/tmp/sysinfo/board.json";
+let base_data = readfile(base_file);
+if (!base_data)
+	exit(1);
+
+let prev_data = readfile(board_file);
+let prev_board_data = prev_data ? json(prev_data) : null;
+let board_data = json(base_data);
 
 function phy_idx(name) {
 	return +rtrim(readfile(`/sys/class/ieee80211/${name}/index`));
@@ -28,14 +34,11 @@ function phy_path(name) {
 	return devpath;
 }
 
-function cleanup() {
-	let wlan = board_data.wlan;
+function wiphy_path_match(entry_path, path) {
+	if (type(entry_path) == "array")
+		return index(entry_path, path) >= 0;
 
-	for (let name in wlan)
-		if (substr(name, 0, 3) == "phy")
-			delete wlan[name];
-		else
-			delete wlan[name].info;
+	return entry_path == path;
 }
 
 function wiphy_get_entry(phy, path) {
@@ -43,7 +46,7 @@ function wiphy_get_entry(phy, path) {
 
 	let wlan = board_data.wlan;
 	for (let name in wlan)
-		if (wlan[name].path == path)
+		if (wiphy_path_match(wlan[name].path, path))
 			return wlan[name];
 
 	wlan[phy] = {
@@ -73,6 +76,15 @@ function freq_to_channel(freq) {
 	return 0;
 }
 
+function freq_range_match(ranges, freq) {
+	freq *= 1000;
+	for (let range in ranges) {
+		if (freq >= range[0] && freq <= range[1])
+			return true;
+	}
+	return false;
+}
+
 function wiphy_detect() {
 	let phys = nl.request(nl.const.NL80211_CMD_GET_WIPHY, nl.const.NLM_F_DUMP, { split_wiphy_dump: true });
 	if (!phys)
@@ -88,7 +100,26 @@ function wiphy_detect() {
 			antenna_rx: phy.wiphy_antenna_avail_rx,
 			antenna_tx: phy.wiphy_antenna_avail_tx,
 			bands: {},
+			radios: []
 		};
+
+		for (let radio in phy.radios) {
+			// S1G is not supported yet
+			radio.freq_ranges = filter(radio.freq_ranges,
+				(range) => range.end > 2000000
+			);
+
+			if (!length(radio.freq_ranges))
+				continue;
+
+			push(info.radios, {
+				index: radio.index,
+				freq_ranges: map(radio.freq_ranges,
+					(range) => [ range.start, range.end ]
+				),
+				bands: {}
+			});
+		}
 
 		let bands = info.bands;
 		for (let band in phy.wiphy_bands) {
@@ -160,6 +191,25 @@ function wiphy_detect() {
 			if (eht_phy_cap && he_phy_cap & 2)
 				push(modes, "EHT40");
 
+			for (let radio in info.radios) {
+				let freq_match = filter(band.freqs,
+					(freq) => freq_range_match(radio.freq_ranges, freq.freq)
+				);
+				if (!length(freq_match))
+					continue;
+
+				let radio_band = {};
+				radio.bands[band_name] = radio_band;
+
+				freq_match = filter(freq_match,
+					(freq) => !freq.disabled
+				);
+
+				let freq = freq_match[0];
+				if (freq)
+					radio_band.default_channel = freq_to_channel(freq.freq);
+			}
+
 			for (let freq in band.freqs) {
 				if (freq.disabled)
 					continue;
@@ -199,7 +249,6 @@ function wiphy_detect() {
 	}
 }
 
-cleanup();
 wiphy_detect();
 if (!is_equal(prev_board_data, board_data)) {
 	let new_file = board_file + ".new";

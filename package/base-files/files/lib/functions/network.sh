@@ -24,6 +24,17 @@ __network_ifstatus() {
 	eval "$__tmp"
 }
 
+# determine the IAID of the given logical interface
+# 1: destination variable
+# 2: interface
+network_generate_iface_iaid() {
+	local __iaid
+
+	__iaid=$(printf '%s' "$2" | md5sum | cut -c 1-8)
+
+	export "$1=$__iaid"
+}
+
 # determine first IPv4 address of given logical interface
 # 1: destination variable
 # 2: interface
@@ -278,6 +289,24 @@ network_is_up()
 {
 	local __up
 	__network_ifstatus "__up" "$1" ".up" && [ "$__up" = 1 ]
+}
+
+# test whether the given logical interface can be brought up: its device
+# is there
+# 1: interface
+network_is_available()
+{
+	local __available
+	__network_ifstatus "__available" "$1" ".available" && [ "$__available" = 1 ]
+}
+
+# test whether the given logical interface is brought up by netifd without
+# being asked to
+# 1: interface
+network_is_autostart()
+{
+	local __autostart
+	__network_ifstatus "__autostart" "$1" ".autostart" && [ "$__autostart" = 1 ]
 }
 
 # determine the protocol of the given logical interface
